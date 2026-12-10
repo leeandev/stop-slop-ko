@@ -148,6 +148,24 @@ class Route(unittest.TestCase):
         self.assertIsNone(self.kind('<agent-message from="a1">\n[Subagent hand-back] 블로그 글 정리 완료'))
         self.assertIsNone(self.kind("이거 뭐야?\n" + p))
 
+    def test_pasted_content_ignored(self):
+        paste = '<pasted_content id="5f7a">\n0:00 영상 자막. 보고서 초안 쓰는 법, 블로그 글 다듬기\n</pasted_content id="5f7a">'
+        self.assertIsNone(self.kind(paste + "\n이거도 다른 영상인데 내용 요약하고 개선 사항 알려줘"))
+        self.assertIsNone(self.kind(paste))
+        self.assertIsNone(self.kind("<pasted_content>보고서 초안</pasted_content>\n뭐가 문제야?"))
+        self.assertEqual(self.kind(paste + "\n위 자막으로 보고서 초안 써줘"), "slop")
+        self.assertEqual(self.kind("다음 글을 블로그 글로 다듬어줘\n" + paste), "prose")
+        # 닫는 태그가 없으면 붙여 넣은 글인지 확실하지 않으니 예전처럼 판정한다.
+        self.assertEqual(self.kind('<pasted_content id="x">보고서 초안 써줘'), "slop")
+        # 닫는 태그가 없는 블록이 뒤 블록의 닫는 태그와 짝지어져 사용자 말까지 지우면 안 된다.
+        self.assertEqual(self.kind('<pasted_content id="a">내용\n보고서 초안 써줘\n<pasted_content id="b">메모</pasted_content id="b">'), "slop")
+        # 붙여 넣은 글 안에 다른 id의 블록이 있어도 바깥 블록이 통째로 빠진다.
+        nested = '<pasted_content id="y">앞 <pasted_content id="x">안</pasted_content id="x"> 보고서 초안 써줘</pasted_content id="y">'
+        self.assertIsNone(self.kind(nested + "\n요약해줘"))
+        self.assertIsNone(self.kind("<pasted_content>앞 <pasted_content>안</pasted_content> 보고서 초안 써줘</pasted_content>\n요약해줘"))
+        # id가 다른 닫는 태그와는 짝짓지 않는다.
+        self.assertEqual(self.kind('<pasted_content id="a">보고서 초안 써줘</pasted_content id="b">'), "slop")
+
     def test_non_dict_stdin_does_not_crash(self):
         for raw in [b"[1,2]", b'"x"']:
             r = subprocess.run([sys.executable, str(HOOK)], input=raw, capture_output=True)
