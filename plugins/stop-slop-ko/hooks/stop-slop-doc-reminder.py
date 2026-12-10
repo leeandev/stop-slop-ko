@@ -39,6 +39,20 @@ JASOSEO_ID = "jasoseo@stop-slop-ko"
 # 백그라운드 작업 알림과 서브에이전트 보고는 이 태그로 시작하는 프롬프트로 들어온다.
 NOTICE_HEAD = ("<task-notification>", "<agent-message")
 NOTICE_BLOCK = re.compile(r"<(task-notification|agent-message)\b.*?</\1>", re.S)
+# 사용자가 붙여 넣은 글(자막, 로그, 남의 문서)은 이 태그로 감싸여 들어온다. 그 안의 낱말은 사용자 요청이 아니다.
+# 여는 태그와 닫는 태그는 같은 id로 짝짓는다. 붙여 넣은 글 안에 다른 id의 태그가 있어도 바깥 블록이 통째로 빠진다.
+# id 없는 블록은 안쪽부터 지워 중첩을 푼다. 짝이 없는 여는 태그는 남겨 예전처럼 판정한다.
+PASTE_ID_BLOCK = re.compile(r'<pasted_content\s+id="([^"]*)"\s*>.*?</pasted_content\s+id="\1"\s*>', re.S)
+PASTE_PLAIN_BLOCK = re.compile(r"<pasted_content>(?:(?!<pasted_content[\s>]).)*?</pasted_content>", re.S)
+
+
+def strip_pastes(text):
+    text = PASTE_ID_BLOCK.sub(" ", text)
+    while True:
+        out = PASTE_PLAIN_BLOCK.sub(" ", text)
+        if out == text:
+            return out
+        text = out
 
 # 플러그인 루트 기준: hooks/ 옆의 skills/stop-slop-ko/scripts/slop_scan.py
 SCANNER = (Path(__file__).resolve().parent.parent / "skills" / "stop-slop-ko" / "scripts" / "slop_scan.py").as_posix()
@@ -119,8 +133,8 @@ def jasoseo_active(home=None, cwd=None):
 
 def route(prompt, jasoseo=None, cwd=None):
     """(경로, 키워드) 또는 None. jasoseo=None이면 cwd 기준으로 설치 여부를 직접 확인한다."""
-    # 알림 블록을 빼고 남는 글만 사용자 요청으로 본다. 닫는 태그 없이 알림으로 시작해도 알림으로 친다.
-    prompt = NOTICE_BLOCK.sub(" ", prompt)
+    # 알림 블록과 붙여 넣은 글을 빼고 남는 글만 사용자 요청으로 본다. 닫는 태그 없이 알림으로 시작해도 알림으로 친다.
+    prompt = strip_pastes(NOTICE_BLOCK.sub(" ", prompt))
     head = prompt.lstrip()
     if not head or head.startswith(NOTICE_HEAD):
         return None
@@ -185,6 +199,8 @@ SELFTEST = [
     ("기고문 써줘", "prose"),
     ("<task-notification> 공유용 문서 정리 완료 </task-notification>", None),
     ("신문 기고를 작성해줘", "prose"),
+    ('<pasted_content id="a1">회의 초안 보고서</pasted_content id="a1">\n이거 요약하고 개선점 알려줘', None),
+    ('<pasted_content id="a1">회의 메모</pasted_content id="a1">\n위 내용으로 회의록 만들어줘', "slop"),
     ("자소서 초안 써줘", "prose", False),
     ("자기소개서 1번 다듬어줘", "prose", False),
 ]
